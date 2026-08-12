@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const categoryFilters = document.querySelectorAll(".category-filter");
   const dayFilters = document.querySelectorAll(".day-filter");
   const timeFilters = document.querySelectorAll(".time-filter");
+  const viewToggleButtons = document.querySelectorAll(".view-toggle");
 
   // Authentication elements
   const loginButton = document.getElementById("login-button");
@@ -40,6 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let searchQuery = "";
   let currentDay = "";
   let currentTimeRange = "";
+  let currentView = "cards";
 
   // Authentication state
   let currentUser = null;
@@ -50,6 +52,20 @@ document.addEventListener("DOMContentLoaded", () => {
     afternoon: { start: "15:00", end: "18:00" }, // After school hours
     weekend: { days: ["Saturday", "Sunday"] }, // Weekend days
   };
+
+  const weekDays = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+  ];
+  const calendarStartHour = 6;
+  const calendarEndHour = 18;
+  const calendarSlotMinutes = 30;
+  const calendarSlotHeight = 32;
 
   // Initialize filters from active elements
   function initializeFilters() {
@@ -64,6 +80,60 @@ document.addEventListener("DOMContentLoaded", () => {
     if (activeTimeFilter) {
       currentTimeRange = activeTimeFilter.dataset.time;
     }
+  }
+
+  function timeToMinutes(time24) {
+    const [hours, minutes] = time24.split(":").map((num) => parseInt(num, 10));
+    return hours * 60 + minutes;
+  }
+
+  function minutesToLabel(totalMinutes) {
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const period = hours >= 12 ? "PM" : "AM";
+    const displayHours = hours % 12 || 12;
+    return minutes === 0
+      ? `${displayHours} ${period}`
+      : `${displayHours}:${minutes.toString().padStart(2, "0")} ${period}`;
+  }
+
+  function getActivitySummary(details) {
+    const totalSpots = details.max_participants;
+    const takenSpots = details.participants.length;
+    return `${takenSpots}/${totalSpots} enrolled`;
+  }
+
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function buildActivityTooltip(name, details, formattedSchedule) {
+    return [
+      escapeHtml(name),
+      escapeHtml(details.description),
+      `Schedule: ${escapeHtml(formattedSchedule)}`,
+      `Enrollment: ${escapeHtml(getActivitySummary(details))}`,
+    ].join("\n");
+  }
+
+  function setViewMode(viewMode) {
+    currentView = viewMode;
+
+    viewToggleButtons.forEach((button) => {
+      if (button.dataset.view === viewMode) {
+        button.classList.add("active");
+        button.setAttribute("aria-pressed", "true");
+      } else {
+        button.classList.remove("active");
+        button.setAttribute("aria-pressed", "false");
+      }
+    });
+
+    displayFilteredActivities();
   }
 
   // Function to set day filter
@@ -169,15 +239,20 @@ document.addEventListener("DOMContentLoaded", () => {
   // Login function
   async function login(username, password) {
     try {
+      const loginBody = JSON.stringify({
+        username,
+        password,
+      });
       const response = await fetch(
-        `/auth/login?username=${encodeURIComponent(
-          username
-        )}&password=${encodeURIComponent(password)}`,
+        "/auth/login",
         {
           method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: loginBody,
         }
       );
-
       const data = await response.json();
 
       if (!response.ok) {
@@ -256,9 +331,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Show loading skeletons
   function showLoadingSkeletons() {
+    if (currentView === "calendar") {
+      activitiesList.className = "calendar-view";
+      activitiesList.innerHTML = "<p>Loading calendar view...</p>";
+      return;
+    }
+
+    activitiesList.className = "activity-grid";
     activitiesList.innerHTML = "";
 
-    // Create more skeleton cards to fill the screen since they're smaller now
     for (let i = 0; i < 9; i++) {
       const skeletonCard = document.createElement("div");
       skeletonCard.className = "skeleton-card";
@@ -363,6 +444,249 @@ document.addEventListener("DOMContentLoaded", () => {
     return "academic";
   }
 
+  function getFilteredActivities() {
+    const filteredActivities = [];
+
+    Object.entries(allActivities).forEach(([name, details]) => {
+      const activityType = getActivityType(name, details.description);
+
+      if (currentFilter !== "all" && activityType !== currentFilter) {
+        return;
+      }
+
+      if (currentTimeRange === "weekend" && details.schedule_details) {
+        const activityDays = details.schedule_details.days;
+        const isWeekendActivity = activityDays.some((day) =>
+          timeRanges.weekend.days.includes(day)
+        );
+
+        if (!isWeekendActivity) {
+          return;
+        }
+      }
+
+      const searchableContent = [
+        name.toLowerCase(),
+        details.description.toLowerCase(),
+        formatSchedule(details).toLowerCase(),
+      ].join(" ");
+
+      if (
+        searchQuery &&
+        !searchableContent.includes(searchQuery.toLowerCase())
+      ) {
+        return;
+      }
+
+      filteredActivities.push({ name, details });
+    });
+
+    return filteredActivities;
+  }
+
+  function renderCardView(activities) {
+    activitiesList.className = "activity-grid";
+    activitiesList.innerHTML = "";
+
+    activities.forEach(({ name, details }) => {
+      renderActivityCard(name, details);
+    });
+  }
+
+  function buildCalendarEvents(activities) {
+    const eventsByDay = {};
+
+    weekDays.forEach((day) => {
+      eventsByDay[day] = [];
+    });
+
+    activities.forEach(({ name, details }) => {
+      if (!details.schedule_details) {
+        return;
+      }
+
+      const startMinutes = timeToMinutes(details.schedule_details.start_time);
+      const endMinutes = timeToMinutes(details.schedule_details.end_time);
+
+      details.schedule_details.days.forEach((day) => {
+        if (!eventsByDay[day]) {
+          return;
+        }
+
+        eventsByDay[day].push({
+          name,
+          details,
+          startMinutes,
+          endMinutes,
+          day,
+        });
+      });
+    });
+
+    Object.values(eventsByDay).forEach((dayEvents) => {
+      dayEvents.sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes);
+    });
+
+    return eventsByDay;
+  }
+
+  function layoutCalendarEvents(dayEvents) {
+    const events = dayEvents.map((event) => ({ ...event }));
+    const overlapGroups = [];
+    let currentGroup = [];
+    let groupEnd = -1;
+
+    [...events]
+      .sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes)
+      .forEach((event) => {
+        if (!currentGroup.length || event.startMinutes < groupEnd) {
+          currentGroup.push(event);
+          groupEnd = Math.max(groupEnd, event.endMinutes);
+        } else {
+          overlapGroups.push(currentGroup);
+          currentGroup = [event];
+          groupEnd = event.endMinutes;
+        }
+      });
+
+    if (currentGroup.length) {
+      overlapGroups.push(currentGroup);
+    }
+
+    return overlapGroups.map((group) => {
+      const usedColumns = [];
+
+      group
+        .slice()
+        .sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes)
+        .forEach((event) => {
+          let columnIndex = usedColumns.findIndex(
+            (endMinutes) => endMinutes <= event.startMinutes
+          );
+
+          if (columnIndex === -1) {
+            columnIndex = usedColumns.length;
+            usedColumns.push(event.endMinutes);
+          } else {
+            usedColumns[columnIndex] = event.endMinutes;
+          }
+
+          event.columnIndex = columnIndex;
+        });
+
+      const maxColumns = group.reduce(
+        (max, event) => Math.max(max, event.columnIndex + 1),
+        1
+      );
+
+      return group.map((event) => ({
+        ...event,
+        columnCount: maxColumns,
+      }));
+    });
+  }
+
+  function renderCalendarView(activities) {
+    activitiesList.className = "calendar-view";
+
+    const eventsByDay = buildCalendarEvents(activities);
+    const totalHeight =
+      (((calendarEndHour - calendarStartHour) * 60) / calendarSlotMinutes) *
+      calendarSlotHeight;
+
+    const dayColumns = weekDays
+      .map((day) => {
+        const dayEvents = eventsByDay[day];
+        const laidOutGroups = layoutCalendarEvents(dayEvents);
+        const positionedEvents = laidOutGroups.flatMap((group) =>
+          group.map((event) => {
+            const width = 100 / event.columnCount;
+            const left = event.columnIndex * width;
+            const clampedStart = Math.max(
+              event.startMinutes,
+              calendarStartHour * 60
+            );
+            const clampedEnd = Math.min(event.endMinutes, calendarEndHour * 60);
+            if (clampedEnd <= clampedStart) {
+              return null;
+            }
+            const top =
+              ((clampedStart - calendarStartHour * 60) /
+                calendarSlotMinutes) *
+              calendarSlotHeight;
+            const height = Math.max(
+              ((clampedEnd - clampedStart) / calendarSlotMinutes) *
+                calendarSlotHeight,
+              28
+            );
+            const formattedSchedule = formatSchedule(event.details);
+            const totalSpots = event.details.max_participants;
+            const takenSpots = event.details.participants.length;
+
+            return `
+              <div
+                class="calendar-event"
+                style="
+                  top: ${top}px;
+                  height: ${height}px;
+                  left: ${left}%;
+                  width: calc(${width}% - 4px);
+                  background-color: ${activityTypes[getActivityType(
+                    event.name,
+                    event.details.description
+                  )].color};
+                "
+                title="${buildActivityTooltip(
+                  event.name,
+                  event.details,
+                  formattedSchedule
+                )}"
+              >
+                <strong>${escapeHtml(event.name)}</strong>
+                <div>${takenSpots}/${totalSpots} enrolled</div>
+                <div class="calendar-event-meta">
+                  <span>${minutesToLabel(event.startMinutes)}</span>
+                  <span>${minutesToLabel(clampedEnd)}</span>
+                </div>
+              </div>
+            `;
+          })
+          .filter(Boolean)
+        );
+
+        return `
+          <div class="calendar-day-column">
+            <div class="calendar-day-body" style="height: ${totalHeight}px;">
+              ${positionedEvents.join("")}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    activitiesList.innerHTML = `
+      <div
+        class="calendar-grid"
+        style="--calendar-hour-height: ${calendarSlotHeight * 2}px;"
+      >
+        <div class="calendar-corner"></div>
+        ${weekDays
+          .map((day) => `<div class="calendar-day-header">${day}</div>`)
+          .join("")}
+        <div class="calendar-time-column">
+          <div class="calendar-time-column-inner" style="height: ${totalHeight}px;">
+            ${Array.from({ length: calendarEndHour - calendarStartHour }, (_, index) =>
+              `<div class="calendar-time-label">${minutesToLabel(
+                (calendarStartHour + index) * 60
+              )}</div>`
+            ).join("")}
+          </div>
+        </div>
+        ${dayColumns}
+      </div>
+    `;
+  }
+
   // Function to fetch activities from API with optional day and time filters
   async function fetchActivities() {
     // Show loading skeletons first
@@ -411,52 +735,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Function to display filtered activities
   function displayFilteredActivities() {
-    // Clear the activities list
-    activitiesList.innerHTML = "";
-
-    // Apply client-side filtering - this handles category filter and search, plus weekend filter
-    let filteredActivities = {};
-
-    Object.entries(allActivities).forEach(([name, details]) => {
-      const activityType = getActivityType(name, details.description);
-
-      // Apply category filter
-      if (currentFilter !== "all" && activityType !== currentFilter) {
-        return;
-      }
-
-      // Apply weekend filter if selected
-      if (currentTimeRange === "weekend" && details.schedule_details) {
-        const activityDays = details.schedule_details.days;
-        const isWeekendActivity = activityDays.some((day) =>
-          timeRanges.weekend.days.includes(day)
-        );
-
-        if (!isWeekendActivity) {
-          return;
-        }
-      }
-
-      // Apply search filter
-      const searchableContent = [
-        name.toLowerCase(),
-        details.description.toLowerCase(),
-        formatSchedule(details).toLowerCase(),
-      ].join(" ");
-
-      if (
-        searchQuery &&
-        !searchableContent.includes(searchQuery.toLowerCase())
-      ) {
-        return;
-      }
-
-      // Activity passed all filters, add to filtered list
-      filteredActivities[name] = details;
-    });
+    const filteredActivities = getFilteredActivities();
 
     // Check if there are any results
-    if (Object.keys(filteredActivities).length === 0) {
+    if (filteredActivities.length === 0) {
+      activitiesList.className = "";
       activitiesList.innerHTML = `
         <div class="no-results">
           <h4>No activities found</h4>
@@ -466,10 +749,11 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    // Display filtered activities
-    Object.entries(filteredActivities).forEach(([name, details]) => {
-      renderActivityCard(name, details);
-    });
+    if (currentView === "calendar") {
+      renderCalendarView(filteredActivities);
+    } else {
+      renderCardView(filteredActivities);
+    }
   }
 
   // Function to render a single activity card
@@ -638,6 +922,12 @@ document.addEventListener("DOMContentLoaded", () => {
       // Update current time filter and fetch activities
       currentTimeRange = button.dataset.time;
       fetchActivities();
+    });
+  });
+
+  viewToggleButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      setViewMode(button.dataset.view);
     });
   });
 
@@ -859,6 +1149,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.activityFilters = {
     setDayFilter,
     setTimeRangeFilter,
+    setViewMode,
   };
 
   // Initialize app
