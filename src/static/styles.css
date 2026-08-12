@@ -73,6 +73,28 @@ header h2 {
   font-size: 1.2rem;
 }
 
+.view-controls {
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.view-toggle {
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--primary-text);
+  padding: 6px 12px;
+}
+
+.view-toggle.active {
+  background-color: var(--surface);
+  color: var(--primary);
+}
+
 main {
   display: flex;
   flex-wrap: wrap;
@@ -141,10 +163,15 @@ section h3 {
   }
 }
 
-#activities-list {
+#activities-list.activity-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 15px;
+  width: 100%;
+}
+
+#activities-list.calendar-view {
+  display: block;
   width: 100%;
 }
 
@@ -161,6 +188,109 @@ section h3 {
   position: relative;
   overflow: hidden;
   font-size: 0.85rem;
+}
+
+.calendar-view {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.calendar-grid {
+  --calendar-hour-height: 64px;
+  min-width: 980px;
+  display: grid;
+  grid-template-columns: 72px repeat(7, minmax(120px, 1fr));
+  grid-template-rows: auto auto;
+  gap: 1px;
+  background-color: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.calendar-corner,
+.calendar-day-header,
+.calendar-time-label {
+  background-color: var(--background);
+}
+
+.calendar-corner {
+  min-height: 44px;
+}
+
+.calendar-day-header {
+  min-height: 44px;
+  padding: 10px 8px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.calendar-time-label {
+  min-height: var(--calendar-hour-height);
+  padding: 0 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  transform: translateY(-8px);
+}
+
+.calendar-time-column {
+  grid-column: 1;
+  grid-row: 2;
+  background-color: var(--background);
+}
+
+.calendar-time-column-inner {
+  display: flex;
+  flex-direction: column;
+}
+
+.calendar-day-column {
+  grid-row: 2;
+}
+
+.calendar-day-body {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 63px,
+    rgba(224, 224, 224, 0.8) 63px,
+    rgba(224, 224, 224, 0.8) 64px
+  );
+  background-size: 100% 64px;
+  background-color: var(--surface);
+}
+
+.calendar-event {
+  position: absolute;
+  border-radius: 6px;
+  padding: 8px;
+  overflow: hidden;
+  color: var(--text-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.calendar-event strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+}
+
+.calendar-event-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.7rem;
+  opacity: 0.9;
 }
 
 .activity-card:hover {
@@ -609,6 +739,10 @@ footer {
 
   .sidebar-filters {
     width: 100%;
+  }
+
+  .calendar-grid {
+    min-width: 860px;
   }
 }
 
